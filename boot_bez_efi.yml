@@ -3,7 +3,7 @@
     seconds: 10
 
 - set_fact:
-    partycja_glowna: 1
+    partycja_glowna: "{{ 'p1' if dysk is search('^(nvme|mmcblk)') else 1 }}"
 
 - name: Odmontownie dysku
   mount:

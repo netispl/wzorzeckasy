@@ -1,0 +1,37 @@
+---
+# Pobranie pliku wzorca z sumą md5 i paskiem postępu.
+# Ansible nie pokazuje wyjścia zadania na bieżąco, więc wget pisze pasek prosto na terminal,
+# z którego uruchomiono ansible-pull (szukany w górę drzewa procesów; ansible-core 2.19+
+# odcina zadanie od /dev/tty). Bez terminala pobiera po cichu.
+# Zmienne: plik (nazwa pliku), url_wzr (adres katalogu)
+
+- name: Pobieranie sumy kontrolnej {{ plik }}
+  get_url:
+    url: "{{ url_wzr }}/{{ plik }}.md5sum"
+    dest: "{{ montowanie }}/"
+    tmp_dest: "{{ montowanie }}/"
+
+- name: Zapis sumy kontrolnej
+  shell: "awk '{ print $1 }' {{ montowanie }}/{{ plik }}.md5sum"
+  register: md5sum
+  changed_when: false
+
+- name: Pobieranie {{ plik }} - POSTEP W OKNIE TERMINALA
+  shell: |
+    P=/dev/null; pid=$$
+    while [ "${pid:-1}" -gt 1 ]; do
+      t=$(ps -o tty= -p "$pid" | tr -d ' ')
+      if [ -n "$t" ] && [ "$t" != "?" ] && [ -w "/dev/$t" ]; then P=/dev/$t; break; fi
+      pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
+    done
+    printf '\n\033[1m\033[104m Pobieranie %s \033[0m\n' "{{ plik }}" >>"$P"
+    cd "{{ montowanie }}" || exit 1
+    wget --progress=bar:force:noscroll --tries=5 --timeout=60 \
+         -O "{{ plik }}" "{{ url_wzr }}/{{ plik }}" 2>>"$P"
+    rc=$?
+    printf '\n' >>"$P"
+    exit $rc
+
+- name: Sprawdzanie sumy md5 {{ plik }}
+  shell: "echo '{{ md5sum.stdout }}  {{ montowanie }}/{{ plik }}' | md5sum -c -"
+  changed_when: false

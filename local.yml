@@ -69,23 +69,50 @@
         msg: "PODANY DYSK JEST NIEPRAWIDLOWY"
       when: OK | default('0') != 1
 
-    - pause:
-        prompt: "CZY INSTALOWAĆ UEFI ? t/n"
-        echo: yes
-      register: uefi
-      when: not ( dysk | regex_search('nvm'))
+    - name: Wykrywanie trybu startu komputera (UEFI / BIOS)
+      stat:
+        path: /sys/firmware/efi
+      register: sys_efi
 
     - set_fact:
-        efi: "tak"
-      when: (dysk | regex_search('nvm')) or (uefi.user_input == "t")
+        efi_wykryte: "{{ 'tak' if sys_efi.stat.exists else 'nie' }}"
+        dysk_p: "{{ 'tak' if dysk is search('^(nvme|mmcblk)') else 'nie' }}"
+
+    - pause:
+        prompt: |
+
+          WYKRYTO: komputer wystartowal w trybie {{ 'UEFI' if efi_wykryte == 'tak' else 'BIOS (Legacy/CSM)' }}
+          Instalacja na /dev/{{ dysk }} w trybie {{ 'UEFI (GPT + partycja EFI)' if efi_wykryte == 'tak' else 'BIOS (MBR)' }}
+          {{ 'UWAGA: dysk NVMe w trybie BIOS - wiekszosc plyt nie uruchomi z niego systemu bez UEFI!' if (dysk_p == 'tak' and efi_wykryte == 'nie') else '' }}
+          POTWIERDZASZ ? t/n (ENTER = t)
+        echo: yes
+      register: uefi_potw
+
+    - fail:
+        msg: "NIEPRAWIDLOWA ODPOWIEDZ - wpisz t albo n"
+      when: (uefi_potw.user_input | trim | lower) not in ['', 't', 'tak', 'n', 'nie']
+
+    - pause:
+        prompt: "PODAJ TRYB INSTALACJI: uefi / bios"
+        echo: yes
+      register: uefi_tryb
+      when: (uefi_potw.user_input | trim | lower) in ['n', 'nie']
+
+    - fail:
+        msg: "NIEPRAWIDLOWY TRYB - wpisz uefi albo bios"
+      when: uefi_tryb is not skipped and (uefi_tryb.user_input | trim | lower) not in ['uefi', 'bios']
+
+    - set_fact:
+        efi: "{{ efi_wykryte if uefi_tryb is skipped else ('tak' if (uefi_tryb.user_input | trim | lower) == 'uefi' else 'nie') }}"
 
     - set_fact:
         partycja_efi: p1
-      when: dysk | regex_search('nvm')
-
-    - set_fact:
         partycja_glowna_efi: p2
-      when: dysk | regex_search('nvm')
+        partycja_glowna: p1
+      when: dysk_p == 'tak'
+
+    - debug:
+        msg: "TRYB INSTALACJI: {{ 'UEFI' if efi == 'tak' else 'BIOS' }} na /dev/{{ dysk }} (wykryto: {{ 'UEFI' if efi_wykryte == 'tak' else 'BIOS' }})"
 
     - name: BOOT EFI
       import_tasks: boot_efi.yml

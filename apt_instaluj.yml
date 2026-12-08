@@ -1,0 +1,27 @@
+---
+# Instalacja pakietów w chroot z paskiem postępu apt w oknie terminala.
+# apt rysuje pasek tylko na terminalu, więc dostaje pseudoterminal (script), a obraz idzie
+# na terminal, z którego uruchomiono ansible-pull (jak w pobierz_wzorzec.yml).
+# Pełny log: {{ montowanie }}/root/apt-instalacja.log
+# Zmienne: pakiety (lista nazw)
+
+- name: apt instalacja pakietów - POSTEP W OKNIE TERMINALA
+  shell: |
+    P=/dev/null; pid=$$
+    while [ "${pid:-1}" -gt 1 ]; do
+      t=$(ps -o tty= -p "$pid" | tr -d ' ')
+      if [ -n "$t" ] && [ "$t" != "?" ] && [ -w "/dev/$t" ]; then P=/dev/$t; break; fi
+      pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
+    done
+    LOG="{{ montowanie }}/root/apt-instalacja.log"
+    printf '\n\033[1m\033[104m Instalacja pakietow kasy (%s szt.) \033[0m\n' "{{ pakiety | length }}" >>"$P"
+    # pasek apt wymaga znanego rozmiaru terminala - przepisz go z okna terminala
+    ROZM=$(stty -F "$P" size 2>/dev/null); [ -n "$ROZM" ] && [ "$ROZM" != "0 0" ] || ROZM="40 120"
+    script -qfec "stty rows ${ROZM% *} cols ${ROZM#* }; chroot {{ montowanie }} env DEBIAN_FRONTEND=noninteractive apt-get install --yes -o Dpkg::Progress-Fancy=1 {{ pakiety | join(' ') }}" /dev/null \
+      | tee -a "$LOG" >>"$P"
+    rc=${PIPESTATUS[0]}
+    printf '\n' >>"$P"
+    if [ "$rc" != 0 ]; then tail -25 "$LOG" | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' >&2; fi
+    exit $rc
+  args:
+    executable: /bin/bash

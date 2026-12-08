@@ -7,7 +7,28 @@
   command: chroot "{{ montowanie }}" apt update
 
 - name: apt instalacja pakietów
-  command: chroot "{{ montowanie }}" apt install --yes xkasnet-client-3.26.42.6 xkasnet-libnative-jni-3.26.42.6 x-pos-launcher kasnet-config-kasa-3.26.42 kasnet-libwaga-kasa-3.26.42 kasnet-monitor-kasa-3.26.42 kasnet-server-kasa-3.26.42 kasnet-src-kasa-3.26.42 kasnet-tools-kasa-3.26.42 libglib2.0-0 libgtk-3-common libgtk-3-0 libgtk-3-bin xserver-xorg-video-intel libmariadb-java liblog4j1.2-java libjargs-java librxtx-java joe
+  import_tasks: apt_instaluj.yml
+  vars:
+    pakiety:
+      - xkasnet-client-3.26.42.6
+      - xkasnet-libnative-jni-3.26.42.6
+      - x-pos-launcher
+      - kasnet-config-kasa-3.26.42
+      - kasnet-libwaga-kasa-3.26.42
+      - kasnet-monitor-kasa-3.26.42
+      - kasnet-server-kasa-3.26.42
+      - kasnet-src-kasa-3.26.42
+      - kasnet-tools-kasa-3.26.42
+      - libglib2.0-0
+      - libgtk-3-common
+      - libgtk-3-0
+      - libgtk-3-bin
+      - xserver-xorg-video-intel
+      - libmariadb-java
+      - liblog4j1.2-java
+      - libjargs-java
+      - librxtx-java
+      - joe
 
 - name: run-config
   shell: "touch {{ montowanie }}/home/kasa/.run-config"

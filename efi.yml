@@ -17,23 +17,11 @@
     fstab: /tmp/fstab.tmp
     state: mounted
 
-- name: Pobieram sume kontrolna wzorca kasy
-  get_url:
-    url: "http://dwl.netis.pl/public/wzr/{{ wzorzecKASY }}.md5sum"
-    dest: "{{ montowanie }}/"
-    tmp_dest: "{{ montowanie }}/"
-
-- name: Zapis sumy kontrolnej
-  shell: "cat {{ montowanie }}/{{ wzorzecKASY }}.md5sum | awk '{ print $1 }'"
-  register: md5sum
-
-- name: Pobranie wzorca kasy - Przy łączu 100 Mb/s trwa to około 5 minut
-  get_url:
-    url: "http://dwl.netis.pl/public/wzr/{{ wzorzecKASY }}"
-    dest: "{{ montowanie }}/"
-    tmp_dest: "{{ montowanie }}/"
-    timeout: 60
-    checksum: "md5:{{ md5sum.stdout }}"
+- name: Pobranie wzorca kasy
+  import_tasks: pobierz_wzorzec.yml
+  vars:
+    plik: "{{ wzorzecKASY }}"
+    url_wzr: "http://dwl.netis.pl/public/wzr"
 
 - name: Instalowanie
   unarchive:
