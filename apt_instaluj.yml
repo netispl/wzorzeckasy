@@ -1,8 +1,9 @@
 ---
-# Instalacja pakietów w chroot z paskiem postępu apt w oknie terminala.
-# apt rysuje pasek tylko na terminalu, więc dostaje pseudoterminal (script), a obraz idzie
-# na terminal, z którego uruchomiono ansible-pull (jak w pobierz_wzorzec.yml).
-# Pełny log: {{ montowanie }}/root/apt-instalacja.log
+# Instalacja pakietów w chroot - na ekranie tylko pasek postępu.
+# apt-get wysyła postęp przez APT::Status-Fd (dlstatus/pmstatus: pakiet:procent:opis);
+# z tego rysujemy własny pasek na terminalu, z którego uruchomiono ansible-pull.
+# Całe zwykłe wyjście apt (lista pakietów, adresy repozytoriów) idzie tylko do logu:
+# {{ montowanie }}/root/apt-instalacja.log. Przy błędzie: koniec logu bez adresów.
 # Zmienne: pakiety (lista nazw)
 
 - name: apt instalacja pakietów - POSTEP W OKNIE TERMINALA
@@ -14,14 +15,28 @@
       pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
     done
     LOG="{{ montowanie }}/root/apt-instalacja.log"
+    KOL=$(stty -F "$P" size 2>/dev/null | awk '{print $2}'); [ "${KOL:-0}" -ge 60 ] 2>/dev/null || KOL=80
+    SZER=$((KOL - 40))
+    pasek() { # $1 = opis, $2 = procent (całkowity)
+      n=$(( $2 * SZER / 100 ))
+      printf '\r %-22s [%s%s] %3d%% ' "$1" "$(printf '%*s' "$n" '' | tr ' ' '#')" "$(printf '%*s' $((SZER - n)) '' | tr ' ' '.')" "$2" >>"$P"
+    }
     printf '\n\033[1m\033[104m Instalacja pakietow kasy (%s szt.) \033[0m\n' "{{ pakiety | length }}" >>"$P"
-    # pasek apt wymaga znanego rozmiaru terminala - przepisz go z okna terminala
-    ROZM=$(stty -F "$P" size 2>/dev/null); [ -n "$ROZM" ] && [ "$ROZM" != "0 0" ] || ROZM="40 120"
-    script -qfec "stty rows ${ROZM% *} cols ${ROZM#* }; chroot {{ montowanie }} env DEBIAN_FRONTEND=noninteractive apt-get install --yes -o Dpkg::Progress-Fancy=1 {{ pakiety | join(' ') }}" /dev/null \
-      | tee -a "$LOG" >>"$P"
+    chroot "{{ montowanie }}" env DEBIAN_FRONTEND=noninteractive \
+        apt-get install --yes -o APT::Status-Fd=3 {{ pakiety | join(' ') }} 3>&1 1>>"$LOG" 2>&1 \
+      | while IFS=: read -r typ pkt proc opis; do
+          proc=${proc%%.*}; case "$proc" in ''|*[!0-9]*) continue;; esac
+          case "$typ" in
+            dlstatus) pasek "Pobieranie pakietow" "$proc" ;;
+            pmstatus) pasek "Instalacja pakietow" "$proc" ;;
+          esac
+        done
     rc=${PIPESTATUS[0]}
-    printf '\n' >>"$P"
-    if [ "$rc" != 0 ]; then tail -25 "$LOG" | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' >&2; fi
+    if [ "$rc" = 0 ]; then pasek "Instalacja pakietow" 100; printf '\n' >>"$P"
+    else
+      printf '\n\033[1m\033[41m BLAD INSTALACJI PAKIETOW - skontaktuj sie z serwisem \033[0m\n' >>"$P"
+      tail -25 "$LOG" | sed -E 's#(https?|ftp)://[^ ]*#<serwer>#g' >&2
+    fi
     exit $rc
   args:
     executable: /bin/bash
