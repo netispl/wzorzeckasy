@@ -10,6 +10,21 @@
     partycja_efi: 1
     partycja_glowna_efi: 2
     efi: nie
+    pytanie_sh: |
+      # pytanie wprost na terminalu (kursor zaraz za dwukropkiem); pause w ansible 2.19+ dokleja nowa linie
+      P=; pid=$$
+      while [ "${pid:-1}" -gt 1 ]; do
+        t=$(ps -o tty= -p "$pid" | tr -d ' ')
+        if [ -n "$t" ] && [ "$t" != "?" ] && [ -r "/dev/$t" ]; then P=/dev/$t; break; fi
+        pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
+      done
+      [ -n "$P" ] || exit 0
+      STAN=$(stty -F "$P" -g 2>/dev/null)
+      stty -F "$P" sane 2>/dev/null
+      printf '\n%s: ' "$PYTANIE" > "$P"
+      IFS= read -r ODP < "$P"
+      [ -n "$STAN" ] && stty -F "$P" "$STAN" 2>/dev/null
+      printf '%s' "$ODP"
 
   tasks:
 
@@ -20,18 +35,20 @@
     - name: Odmontowuje swap
       command: "swapoff -a"
 
-    - pause:
-        prompt: 'PODAJ WERSJE UBUNTU DO INSTALACJI: "(22) xkasnet 2.2.19+"  wpisz numer: 22 / "(24) xkasnet 2.2.20+" wpisz numer: 24'
-        echo: yes
+    - name: Pytanie - wersja Ubuntu
+      shell: "{{ pytanie_sh }}"
+      environment:
+        PYTANIE: 'PODAJ WERSJE UBUNTU DO INSTALACJI: "(22) xkasnet 2.2.19+"  wpisz numer: 22 / "(24) xkasnet 2.2.20+" wpisz numer: 24'
       register: ubuntu_wer
+      changed_when: false
 
     - set_fact:
-        wzorzecKASY: "kasa_wzor_czysty_{{ ubuntu_wer.user_input }}.04.tar.gz"
-      when: ubuntu_wer.user_input == '22' or ubuntu_wer.user_input == '24' or ubuntu_wer.user_input == '26' or ubuntu_wer.user_input == '18'
+        wzorzecKASY: "kasa_wzor_czysty_{{ ubuntu_wer.stdout }}.04.tar.gz"
+      when: ubuntu_wer.stdout == '22' or ubuntu_wer.stdout == '24' or ubuntu_wer.stdout == '26' or ubuntu_wer.stdout == '18'
 
     - set_fact:
         wzorzecKASY: "kasa_wzor_czysty_24.04.tar.gz"
-      when: ubuntu_wer.user_input|lower == 'mago'
+      when: ubuntu_wer.stdout|lower == 'mago'
 
     - name: Wykrywam dyski
       set_fact:
@@ -45,14 +62,16 @@
         msg: "{{ dyski | list }}"
       when: dyski | length > 1
 
-    - pause:
-        prompt: "PODAJ DYSK DO INSTALACJI SYSTEMU: {{ dyski | list }}"
-        echo: yes
+    - name: Pytanie - dysk
+      shell: "{{ pytanie_sh }}"
+      environment:
+        PYTANIE: "PODAJ DYSK DO INSTALACJI SYSTEMU: {{ dyski | list }}"
       register: result
+      changed_when: false
       when: dyski | length > 1
 
     - set_fact:
-        dysk: "{{result.user_input }}"
+        dysk: "{{result.stdout }}"
       when: dyski | length > 1
 
     - set_fact:
@@ -78,32 +97,35 @@
         efi_wykryte: "{{ 'tak' if sys_efi.stat.exists else 'nie' }}"
         dysk_p: "{{ 'tak' if dysk is search('^(nvme|mmcblk)') else 'nie' }}"
 
-    - pause:
-        prompt: |
-
-          WYKRYTO: komputer wystartowal w trybie {{ 'UEFI' if efi_wykryte == 'tak' else 'BIOS (Legacy/CSM)' }}
-          Instalacja na /dev/{{ dysk }} w trybie {{ 'UEFI (GPT + partycja EFI)' if efi_wykryte == 'tak' else 'BIOS (MBR)' }}
-          {{ 'UWAGA: dysk NVMe w trybie BIOS - wiekszosc plyt nie uruchomi z niego systemu bez UEFI!' if (dysk_p == 'tak' and efi_wykryte == 'nie') else '' }}
-          POTWIERDZASZ ? t/n (ENTER = t)
-        echo: yes
+    - name: Pytanie - potwierdzenie trybu UEFI/BIOS
+      shell: "{{ pytanie_sh }}"
+      environment:
+        PYTANIE: |-
+            WYKRYTO: komputer wystartowal w trybie {{ 'UEFI' if efi_wykryte == 'tak' else 'BIOS (Legacy/CSM)' }}
+            Instalacja na /dev/{{ dysk }} w trybie {{ 'UEFI (GPT + partycja EFI)' if efi_wykryte == 'tak' else 'BIOS (MBR)' }}
+            {% if dysk_p == 'tak' and efi_wykryte == 'nie' %}UWAGA: dysk NVMe w trybie BIOS - wiekszosc plyt nie uruchomi z niego systemu bez UEFI!
+            {% endif %}POTWIERDZASZ ? t/n (ENTER = t)
       register: uefi_potw
+      changed_when: false
 
     - fail:
         msg: "NIEPRAWIDLOWA ODPOWIEDZ - wpisz t albo n"
-      when: (uefi_potw.user_input | trim | lower) not in ['', 't', 'tak', 'n', 'nie']
+      when: (uefi_potw.stdout | trim | lower) not in ['', 't', 'tak', 'n', 'nie']
 
-    - pause:
-        prompt: "PODAJ TRYB INSTALACJI: uefi / bios"
-        echo: yes
+    - name: Pytanie - tryb instalacji
+      shell: "{{ pytanie_sh }}"
+      environment:
+        PYTANIE: "PODAJ TRYB INSTALACJI: uefi / bios"
       register: uefi_tryb
-      when: (uefi_potw.user_input | trim | lower) in ['n', 'nie']
+      changed_when: false
+      when: (uefi_potw.stdout | trim | lower) in ['n', 'nie']
 
     - fail:
         msg: "NIEPRAWIDLOWY TRYB - wpisz uefi albo bios"
-      when: uefi_tryb is not skipped and (uefi_tryb.user_input | trim | lower) not in ['uefi', 'bios']
+      when: uefi_tryb is not skipped and (uefi_tryb.stdout | trim | lower) not in ['uefi', 'bios']
 
     - set_fact:
-        efi: "{{ efi_wykryte if uefi_tryb is skipped else ('tak' if (uefi_tryb.user_input | trim | lower) == 'uefi' else 'nie') }}"
+        efi: "{{ efi_wykryte if uefi_tryb is skipped else ('tak' if (uefi_tryb.stdout | trim | lower) == 'uefi' else 'nie') }}"
 
     - set_fact:
         partycja_efi: p1
@@ -132,15 +154,15 @@
 
     - name: instalacja kasy
       import_tasks: kasa.yml
-      when: ubuntu_wer.user_input == "22"
+      when: ubuntu_wer.stdout == "22"
 
     - name: instalacja kasy24
       import_tasks: kasa24.yml
-      when: ubuntu_wer.user_input == "24"
+      when: ubuntu_wer.stdout == "24"
 
     - name: instalacja kasy26
       import_tasks: kasa26.yml
-      when: ubuntu_wer.user_input == "26"
+      when: ubuntu_wer.stdout == "26"
 
 
     - debug:
