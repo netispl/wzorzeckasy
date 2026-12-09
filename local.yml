@@ -38,7 +38,7 @@
     - name: Pytanie - wersja Ubuntu
       shell: "{{ pytanie_sh }}"
       environment:
-        PYTANIE: 'PODAJ WERSJE UBUNTU DO INSTALACJI: "(22) xkasnet 2.2.19+"  wpisz numer: 22 / "(24) xkasnet 2.2.20+" wpisz numer: 24'
+        PYTANIE: 'PODAJ WERSJE UBUNTU DO INSTALACJI: "(24) xkasnet 2.2.22" wpisz numer: 24 / (26) xkasnet 3.x.x" wpisz numer: 26'
       register: ubuntu_wer
       changed_when: false
 
